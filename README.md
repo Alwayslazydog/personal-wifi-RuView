@@ -17,6 +17,7 @@
 - [3. 快速开始](#3-快速开始)
 - [3.1 日常使用说明（启动 / 暂停 / 停止 / 关闭 / 断电 / 复用）](#31-日常使用说明)
 - [4. 节点烧录与 WiFi 配置](#4-节点烧录与-wifi-配置)
+- [4.4 切换 WiFi 操作手册（电脑 / 板子）](#44-切换-wifi-操作手册)
 - [5. Nodes 配置窗口使用说明](#5-nodes-配置窗口使用说明)
 - [6. 断电 / 上电 SOP](#6-断电--上电-sop)
 - [7. 显式校准流程](#7-显式校准流程)
@@ -229,6 +230,77 @@ PORT=/dev/cu.usbserial-A5069RR4   # 换成实际端口
 ### 4.3 为什么不能远程下发 WiFi
 
 实测 v0.8.8 固件的 8032 端口对 `/config` 返回 404，二进制里也没有 `/config` / `requires_trial` 路由。`config_push.py` 是给更新版固件准备的，当前用不了。所以改 WiFi 只能 USB 重烧 NVS。
+
+### 4.4 切换 WiFi 操作手册（电脑 / 板子）
+
+分三种情况，按需选用。**核心原则**：板子发的 UDP 目标 IP（`target_ip`）必须等于电脑当前 IP，且电脑与板子在同一 Wi-Fi 网段，否则服务端收不到帧。
+
+#### 情况 1 — 只换电脑的 Wi-Fi（板子不变）
+
+适用于：板子已连某个 Wi-Fi，你把电脑切到**同一个** Wi-Fi。
+
+```bash
+# macOS：查看 Wi-Fi 接口名（本例是 en1）
+networksetup -listallhardwareports | grep -A2 'Wi-Fi'
+
+# 切到板子所在的 SSID
+networksetup -setairportnetwork en1 "你的SSID" "你的WiFi密码"
+
+# 确认电脑新 IP
+ipconfig getifaddr en1
+```
+
+- 若新 IP **等于**板子 NVS 里的 `target_ip`（Observatory → Nodes → Local NVS 可见），到此结束，刷新 Nodes 确认 2 块板 ONLINE
+- 若新 IP **不等于** `target_ip`，板子仍往旧 IP 发 UDP → 收不到。此时必须走情况 2 重烧 NVS 的 `target_ip`
+
+#### 情况 2 — 换板子的 Wi-Fi（SSID/密码变了）
+
+适用于：换了路由器 / 换了网络，**两块板都要重烧 NVS**，且电脑也要切到同一 Wi-Fi。
+
+**步骤**：
+
+1. **先把电脑切到新 Wi-Fi**（用情况 1 的命令），并记下电脑新 IP，例如 `192.168.1.98`
+2. 打开 Observatory → ⚙ → **Nodes**，确认配置后端（`:3010`）在跑
+3. 对 **node1**：在 WiFi / NVS Provisioning 填新 SSID、密码、`target_ip=电脑新IP`、`node_id=1`、串口（node1 的原生 USB/JTAG 口）→ **Generate NVS .bin** → 复制生成的烧录命令执行
+4. 对 **node2**：同样填新 SSID、密码、`target_ip=电脑新IP`、`node_id=2`、串口 `/dev/cu.usbserial-A5069RR4` → Generate → 烧录
+5. 两块板重启（烧录命令已带 `--after hard_reset`），等 5~10 秒连上新 Wi-Fi
+6. 回到 Nodes 点 **Refresh**，确认 2 块板 ONLINE、Local NVS 显示新 SSID/IP
+
+> 原生 USB/JTAG 板（node1）若烧录失败：按住 BOOT → 短按 EN → 松开 BOOT，再执行烧录命令。
+> 两块板**必须**用同一个 SSID / 密码 / target_ip，只有 `node_id`（1/2）和 `tdm_slot`（0/1）不同。
+
+#### 情况 3 — 只改电脑 IP（SSID 不变）
+
+适用于：路由器给电脑换了 IP（DHCP 变了），板子还往旧 `target_ip` 发。
+
+- 最好在路由器里给电脑留**静态 DHCP**，避免 IP 漂移
+- 若 IP 已变，只能走情况 2 重烧两块板的 `target_ip`（v0.8.8 无远程配置端点）
+
+#### 验证是否切换成功
+
+```bash
+# 1) 服务端在收帧
+curl -s http://localhost:3000/health | python3 -m json.tool
+#    state=live, dropped≈0, last_datagram_age_ms 几百 ms 内
+
+# 2) 两块板都在线
+TOKEN=$(cat .ruview-api-token)
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/v1/sensing/latest | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+for n in d.get('nodes',[]): print('node', n['node_id'], 'rssi', n.get('rssi_dbm'))
+"
+# 或直接看 Observatory → ⚙ → Nodes → Refresh
+```
+
+#### 常见坑
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 切完 WiFi 收不到帧 | 电脑与板子不同网段，或 `target_ip` 还是旧 IP | 确认电脑新 IP == 板子 `target_ip`，必要时重烧 NVS |
+| 板子连不上新 Wi-Fi | SSID/密码填错，或双频合一认证问题 | 用 2.4G 独立 SSID、WPA2-PSK，重试或关闭双频合一 |
+| 只一块板在线 | 两块板 NVS 不一致（SSID/IP 不同） | 两块板都重烧，确保只有 node_id/slot 不同 |
+| 想远程改 WiFi 但 8032 返回 404 | v0.8.8 固件无远程配置端点 | 只能 USB 重烧 NVS |
 
 ---
 
