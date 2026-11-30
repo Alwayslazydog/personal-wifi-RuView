@@ -1,0 +1,8 @@
+key,type,encoding,value
+csi_cfg,namespace,,
+ssid,data,string,REPLACE_WITH_YOUR_WIFI_SSID
+password,data,string,REPLACE_WITH_YOUR_WIFI_PASSWORD
+target_ip,data,string,192.168.1.98
+node_id,data,u8,2
+tdm_slot,data,u8,1
+tdm_nodes,data,u8,2

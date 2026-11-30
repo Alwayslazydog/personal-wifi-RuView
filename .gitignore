@@ -1,0 +1,33 @@
+# ===== Secrets (NEVER commit) =====
+.ruview-api-token
+.wifi-pass
+*.pem
+*.key
+*_psk.txt
+ota-psk.txt
+
+# ===== NVS configs with real WiFi password =====
+# Example templates are tracked: nvs_config_final.csv.example / nvs_node2.csv.example
+nvs_config.csv
+nvs_config_air.csv
+nvs_config_final.csv
+nvs_node2.csv
+nvs_node*_new.csv
+
+# ===== Generated NVS binaries (contain credentials) =====
+nvs*.bin
+nvs_node*_new.bin
+
+# ===== Python =====
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# ===== Runtime logs =====
+*.log
+
+# ===== OS / IDE =====
+.DS_Store
+.idea/
+.vscode/
